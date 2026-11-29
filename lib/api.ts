@@ -1,3 +1,4 @@
+import axios, { type AxiosResponse } from 'axios'
 const BASE = '/api'
 
 function getCsrf(): string {
@@ -109,21 +110,94 @@ export interface MealTemplate {
   regions?: string[]; diet?: string[]; note?: string
 }
 
-async function req<T>(path: string, options?: RequestInit): Promise<T> {
+
+/* ───────────── Growth: vouchers, reviews, campaigns, community ───────────── */
+export type VoucherKind = 'pro_days' | 'percent_off'
+export interface Voucher {
+  id: string; code: string; kind: VoucherKind; proDays: number | null; percentOff: number | null
+  maxRedemptions: number | null; redeemedCount: number; newUsersOnly: boolean
+  startsAt: string | null; expiresAt: string | null; active: boolean; campaign: string | null; note: string | null
+  batchId: string | null; createdBy: string | null; createdAt: string; state: 'live' | 'disabled' | 'expired' | 'used_up'
+}
+export interface VoucherCreate {
+  code?: string; prefix?: string; count?: number; kind: VoucherKind; proDays?: number; percentOff?: number
+  maxRedemptions?: number | null; newUsersOnly?: boolean; expiresAt?: string | null; campaign?: string | null; note?: string | null
+}
+export interface VoucherStats {
+  totalCodes: number; liveCodes: number; totalRedemptions: number
+  byCampaign: { campaign: string; redemptions: number; uniqueUsers: number; convertedToPaid: number; conversionPct: number; firstRedeemedAt: string; lastRedeemedAt: string }[]
+}
+export interface GrowthOverview {
+  totalUsers: number; signups30d: number; active7d: number; proNow: number; compedNow: number; payingNow: number
+  paidConversionPct: number; churnedSubs30d: number; signupsBySource30d: { source: string; signups: number }[]
+}
+export interface Review {
+  id: string; email: string; rating: number; title: string | null; body: string; displayName: string; context: string | null
+  consentToPublish: boolean; status: 'pending' | 'approved' | 'rejected' | 'hidden'; featured: boolean
+  platform: string | null; country: string | null; authorWasPro: boolean; rejectReason: string | null; moderatedBy: string | null
+  createdAt: string; updatedAt: string
+}
+export type CampaignSegment = 'all_users' | 'free_users' | 'pro_users' | 'lapsed_pro' | 'inactive_users' | 'new_users' | 'never_activated' | 'leads' | 'leads_and_users'
+export interface CampaignAudience {
+  segment: CampaignSegment; basis: 'consented_only' | 'soft_opt_in'
+  inactiveDays?: number; newWithinDays?: number; countries?: string[]; leadTags?: string[]
+}
+export interface Campaign {
+  id: string; name: string; subject: string; preheader: string | null; heading: string; body: string
+  ctaLabel: string | null; ctaUrl: string | null; includeAppLinks: boolean; voucherCode: string | null
+  audience: CampaignAudience; status: 'draft' | 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed'
+  scheduledAt: string | null; startedAt: string | null; finishedAt: string | null
+  stats: { targeted: number; sent: number; failed: number; skippedSuppressed: number; skippedNoConsent: number; unsubscribed: number }
+  lastError: string | null; createdBy: string; createdAt: string; updatedAt: string
+}
+export type CampaignInput = Pick<Campaign, 'name' | 'subject' | 'heading' | 'body' | 'audience'> &
+  Partial<Pick<Campaign, 'preheader' | 'ctaLabel' | 'ctaUrl' | 'includeAppLinks' | 'voucherCode'>>
+export interface Contact {
+  id: string; email: string; name: string | null; tags: string[]; source: string; lawfulBasis: string
+  status: string; lastEmailedAt: string | null; createdAt: string
+}
+export interface CommunityStats { members: number; posts7d: number; replies7d: number; openReports: number; needsReview: number; crisisOpen: number }
+export interface CommunityQueueItem {
+  targetType: 'post' | 'reply'; targetId: string; reportCount?: number; reasons?: string[]; notes?: string[]
+  content: {
+    title: string | null; body: string; authorHandle: string; anonymousToMembers: boolean; group: string | null
+    status: string; flags: { crisis: boolean; emergency: boolean; dosing: boolean }; reportCount: number; createdAt: string; postId: string
+  } | null
+}
+export interface CommunityGroupAdmin {
+  id: string; slug: string; name: string; description: string; icon: string; color: string; rules: string[]
+  isActive: boolean; sortOrder: number; memberCount: number; postCount: number
+}
+
+const http = axios.create({
+  baseURL: BASE,
+  withCredentials: true,
+  timeout: 30_000,
+  headers: { 'Content-Type': 'application/json' },
+  // Always resolve so we can turn every status into a typed ApiError below.
+  validateStatus: () => true,
+})
+
+interface ReqOptions { method?: string; body?: string | object; headers?: Record<string, string> }
+
+async function req<T>(path: string, options?: ReqOptions): Promise<T> {
   const method = (options?.method ?? 'GET').toUpperCase()
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...(options?.headers as Record<string, string> | undefined),
-  }
+  const headers: Record<string, string> = { ...(options?.headers ?? {}) }
   if (method !== 'GET') headers['X-CSRF-Token'] = getCsrf()
 
-  const res = await fetch(`${BASE}${path}`, {
-    ...options,
-    method,
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers,
-  })
+  let res: AxiosResponse
+  try {
+    res = await http.request({
+      url: path,
+      method,
+      headers,
+      data: typeof options?.body === 'string' ? options.body : options?.body,
+    })
+  } catch (e: any) {
+    const err = new Error(e?.code === 'ECONNABORTED' ? 'The request timed out. Please try again.' : 'Network error — check your connection.') as ApiError
+    err.status = 0
+    throw err
+  }
 
   if (res.status === 401) {
     if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
@@ -134,17 +208,17 @@ async function req<T>(path: string, options?: RequestInit): Promise<T> {
     throw err
   }
 
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
+  if (res.status < 200 || res.status >= 300) {
+    const body: any = res.data ?? {}
     const msg = Array.isArray(body?.message) ? body.message.join('. ') : body?.message
-    const err  = new Error(msg ?? body?.error ?? `API error ${res.status}`) as ApiError
+    const err = new Error(msg ?? body?.error ?? `API error ${res.status}`) as ApiError
     err.status = res.status
-    err.code   = body?.code
+    err.code = body?.code
     throw err
   }
 
   if (res.status === 204) return undefined as unknown as T
-  const json = await res.json()
+  const json: any = res.data
   return (json?.data ?? json) as T
 }
 
@@ -256,5 +330,60 @@ export const api = {
   getMealTemplates: () => req<{ items: MealTemplate[]; usingBuiltIn: boolean }>('/admin/content/meal-templates'),
   updateMealTemplates: (items: MealTemplate[]) =>
     req<{ updated: boolean; count: number }>('/admin/content/meal-templates', { method: 'PATCH', body: JSON.stringify({ items }) }),
+
+
+  /* growth */
+  getGrowthOverview: () => req<GrowthOverview>('/admin/growth/overview'),
+  compUser: (id: string, days: number, reason?: string) =>
+    req<{ compedUntil: string }>(`/admin/growth/users/${id}/comp`, { method: 'POST', body: { days, reason } }),
+  endCompUser: (id: string) => req<{ ended: boolean; stillPro: boolean }>(`/admin/growth/users/${id}/comp`, { method: 'DELETE' }),
+
+  getVouchers: (params?: { search?: string; state?: string; campaign?: string; batchId?: string; page?: number }) => {
+    const qs = new URLSearchParams(Object.fromEntries(Object.entries(params ?? {}).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))).toString()
+    return req<{ items: Voucher[]; total: number; page: number; limit: number }>(`/admin/growth/vouchers${qs ? `?${qs}` : ''}`)
+  },
+  getVoucherStats: () => req<VoucherStats>('/admin/growth/vouchers/stats'),
+  createVoucher: (body: VoucherCreate) => req<{ created: number; batchId: string | null; vouchers: Voucher[] }>('/admin/growth/vouchers', { method: 'POST', body }),
+  updateVoucher: (id: string, body: Partial<Pick<Voucher, 'active' | 'expiresAt' | 'maxRedemptions' | 'note' | 'campaign'>>) =>
+    req<Voucher>(`/admin/growth/vouchers/${id}`, { method: 'PATCH', body }),
+  getVoucherRedemptions: (id: string) => req<{ at: string; channel: string; userId: string; email: string; consumedAt: string | null }[]>(`/admin/growth/vouchers/${id}/redemptions`),
+  disableVoucherBatch: (batchId: string) => req<{ disabled: number }>(`/admin/growth/vouchers/batches/${batchId}/disable`, { method: 'POST' }),
+  exportVoucherBatch: (batchId: string) => req<{ csv: string }>(`/admin/growth/vouchers/batches/${batchId}/csv`),
+
+  getReviews: (status?: string) => req<{ items: Review[]; total: number; counts: Record<string, number> }>(`/admin/growth/testimonials${status ? `?status=${status}` : ''}`),
+  moderateReview: (id: string, action: 'approve' | 'reject' | 'hide' | 'feature' | 'unfeature', reason?: string) =>
+    req<{ id: string; status: string; featured: boolean }>(`/admin/growth/testimonials/${id}/moderate`, { method: 'POST', body: { action, reason } }),
+
+  getCampaigns: () => req<Campaign[]>('/admin/growth/campaigns'),
+  getCampaign: (id: string) => req<Campaign>(`/admin/growth/campaigns/${id}`),
+  previewAudience: (audience: CampaignAudience) =>
+    req<{ users: number; usersWithoutConsent: number; leads: number; total: number }>('/admin/growth/campaigns/audience-preview', { method: 'POST', body: audience }),
+  createCampaign: (body: CampaignInput) => req<Campaign>('/admin/growth/campaigns', { method: 'POST', body }),
+  updateCampaign: (id: string, body: Partial<CampaignInput>) => req<Campaign>(`/admin/growth/campaigns/${id}`, { method: 'PATCH', body }),
+  deleteCampaign: (id: string) => req<void>(`/admin/growth/campaigns/${id}`, { method: 'DELETE' }),
+  previewCampaign: (id: string) => req<{ subject: string; html: string; text: string }>(`/admin/growth/campaigns/${id}/preview`),
+  testCampaign: (id: string, to: string) => req<{ sent: boolean }>(`/admin/growth/campaigns/${id}/test`, { method: 'POST', body: { to } }),
+  scheduleCampaign: (id: string, at?: string | null) => req<Campaign>(`/admin/growth/campaigns/${id}/schedule`, { method: 'POST', body: { at: at ?? null } }),
+  cancelCampaign: (id: string) => req<Campaign>(`/admin/growth/campaigns/${id}/cancel`, { method: 'POST' }),
+
+  getContacts: (params?: { search?: string; tag?: string; status?: string; page?: number }) => {
+    const qs = new URLSearchParams(Object.fromEntries(Object.entries(params ?? {}).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))).toString()
+    return req<{ items: Contact[]; total: number; tags: string[] }>(`/admin/growth/contacts${qs ? `?${qs}` : ''}`)
+  },
+  importContacts: (body: { rows: { email: string; name?: string | null }[]; source: string; lawfulBasis: 'consent' | 'legitimate_interest'; tags?: string[]; attest: boolean }) =>
+    req<{ received: number; valid: number; invalid: number; inserted: number; alreadyInList: number; suppressed: number; existingUsers: number }>('/admin/growth/contacts/import', { method: 'POST', body }),
+  deleteContact: (id: string) => req<void>(`/admin/growth/contacts/${id}`, { method: 'DELETE' }),
+  suppressEmail: (email: string) => req<void>('/admin/growth/suppressions', { method: 'POST', body: { email } }),
+
+  /* community */
+  getCommunityStats: () => req<CommunityStats>('/admin/community/stats'),
+  getCommunityQueue: (kind: 'review' | 'reports') => req<CommunityQueueItem[]>(`/admin/community/queue?kind=${kind}`),
+  moderateCommunity: (type: 'post' | 'reply', id: string, action: 'approve' | 'hide' | 'remove' | 'restore' | 'pin' | 'unpin') =>
+    req<{ id: string; status: string }>(`/admin/community/${type}/${id}/moderate`, { method: 'POST', body: { action } }),
+  banCommunityAuthor: (type: 'post' | 'reply', id: string, days: number, reason: string) =>
+    req<{ bannedUntil: string }>(`/admin/community/${type}/${id}/ban-author`, { method: 'POST', body: { days, reason } }),
+  getCommunityGroups: () => req<CommunityGroupAdmin[]>('/admin/community/groups'),
+  saveCommunityGroup: (body: Omit<CommunityGroupAdmin, 'id' | 'memberCount' | 'postCount'>) =>
+    req<CommunityGroupAdmin[]>('/admin/community/groups', { method: 'POST', body }),
 
 }

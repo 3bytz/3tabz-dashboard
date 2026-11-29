@@ -5,7 +5,7 @@ import { clsx } from 'clsx'
 import {
   LayoutDashboard, Users, CreditCard, Bell,
   Brain, Activity, Settings, LogOut, ShieldAlert,
-  Gift, ScrollText, BarChart3, Salad
+  Gift, ScrollText, BarChart3, Salad, TrendingUp, Ticket, Mail, MessagesSquare, Star
 } from 'lucide-react'
 import { api } from '@/lib/api'
 
@@ -13,6 +13,11 @@ const nav = [
   { href: '/',              icon: LayoutDashboard, label: 'Overview'      },
   { href: '/users',         icon: Users,           label: 'Users'         },
   { href: '/subscriptions', icon: CreditCard,      label: 'Subscriptions' },
+  { href: '/growth',        icon: TrendingUp,      label: 'Growth'        },
+  { href: '/vouchers',      icon: Ticket,          label: 'Vouchers'      },
+  { href: '/campaigns',     icon: Mail,            label: 'Email campaigns' },
+  { href: '/community',     icon: MessagesSquare,  label: 'Community'     },
+  { href: '/reviews',       icon: Star,            label: 'Reviews'       },
   { href: '/notifications', icon: Bell,            label: 'Broadcasts'    },
   { href: '/notification-performance', icon: BarChart3, label: 'Push performance' },
   { href: '/ai-usage',      icon: Brain,           label: 'AI Usage'      },
@@ -61,7 +66,7 @@ export function Sidebar() {
 
       <nav className="flex-1 px-3 py-4 flex flex-col gap-0.5">
         {nav.map(({ href, icon: Icon, label }) => {
-          const active = path === href
+          const active = href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`)
           return (
             <Link
               key={href}

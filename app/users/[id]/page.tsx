@@ -2,7 +2,8 @@
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { Badge, Button, Card, SectionHeader, Table, Tr, Td } from '@/components/ui'
-import { ConfirmModal } from '@/components/ui/Modal'
+import { ConfirmModal, Modal } from '@/components/ui/Modal'
+import { Field, TextInput } from '@/components/ui/Form'
 import { useToast } from '@/components/ui/Toast'
 import { ArrowLeft, ShieldCheck, UserX, RefreshCw, Trash2, Loader2, AlertCircle } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -25,6 +26,10 @@ export default function UserDetailPage() {
   const [actionId, setActionId] = useState<string | null>(null)
 
   const [banModal,    setBanModal]    = useState(false)
+  const [proModal,    setProModal]    = useState(false)
+  const [proDays,     setProDays]     = useState('30')
+  const [proReason,   setProReason]   = useState('')
+  const [endCompModal, setEndCompModal] = useState(false)
   const [deleteModal, setDeleteModal] = useState(false)
 
   useEffect(() => {
@@ -70,15 +75,34 @@ export default function UserDetailPage() {
 
   const handleGrantPro = async () => {
     if (!user) return
+    const days = Number(proDays)
+    if (!(days >= 1 && days <= 3650)) { toastError('Choose between 1 and 3650 days'); return }
     setActionId('grant')
     try {
-      await api.grantPro(user.id)
+      const r = await api.compUser(user.id, days, proReason.trim() || undefined)
       setUser(u => u ? { ...u, plan: 'pro' } : u)
-      success(`Pro access granted to ${user.name}`)
+      success(`${user.name} has Pro until ${new Date(r.compedUntil).toLocaleDateString()}. It shows in their app on next open.`)
+      setProModal(false)
+      setProReason('')
     } catch (e: any) {
       toastError(e?.message ?? 'Failed to grant Pro')
     } finally {
       setActionId(null)
+    }
+  }
+
+  const handleEndComp = async () => {
+    if (!user) return
+    setActionId('endcomp')
+    try {
+      const r = await api.endCompUser(user.id)
+      setUser(u => u ? { ...u, plan: r.stillPro ? 'pro' : 'free' } : u)
+      info(r.stillPro ? 'Free Pro ended. They still have a paid plan.' : 'Free Pro ended.')
+    } catch (e: any) {
+      toastError(e?.message ?? 'Failed to end free Pro')
+    } finally {
+      setActionId(null)
+      setEndCompModal(false)
     }
   }
 
@@ -167,10 +191,13 @@ export default function UserDetailPage() {
             {actionId === 'reset' ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
             Reset password
           </Button>
-          {user.plan === 'free' && (
-            <Button variant="primary" size="sm" disabled={actionId === 'grant'} onClick={handleGrantPro}>
-              {actionId === 'grant' ? <Loader2 size={12} className="animate-spin" /> : <ShieldCheck size={12} />}
-              Grant Pro
+          <Button variant="primary" size="sm" disabled={actionId === 'grant'} onClick={() => setProModal(true)}>
+            {actionId === 'grant' ? <Loader2 size={12} className="animate-spin" /> : <ShieldCheck size={12} />}
+            {user.plan === 'free' ? 'Promote to Pro' : 'Add free Pro time'}
+          </Button>
+          {user.plan === 'pro' && (
+            <Button variant="secondary" size="sm" disabled={actionId === 'endcomp'} onClick={() => setEndCompModal(true)}>
+              End free Pro
             </Button>
           )}
           <Button variant="danger" size="sm" onClick={() => setBanModal(true)}>
@@ -279,6 +306,37 @@ export default function UserDetailPage() {
         )}
       </Card>
 
+      <Modal
+        open={proModal}
+        onClose={() => actionId !== 'grant' && setProModal(false)}
+        title={`Give ${user.name} Pro`}
+        size="sm"
+        footer={<>
+          <Button variant="secondary" size="sm" onClick={() => setProModal(false)} disabled={actionId === 'grant'}>Cancel</Button>
+          <Button size="sm" onClick={handleGrantPro} disabled={actionId === 'grant'}>{actionId === 'grant' ? 'Saving…' : 'Give Pro'}</Button>
+        </>}
+      >
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-1.5">
+            {['7', '30', '90', '180', '365'].map(d => (
+              <button key={d} onClick={() => setProDays(d)} className={`px-3 py-1.5 text-xs border ${proDays === d ? 'border-accent text-accent' : 'border-white/15 text-[#a3a3a3]'}`}>{d === '365' ? '1 year' : `${d} days`}</button>
+            ))}
+          </div>
+          <Field label="Days" hint="Added on top of any free Pro they already have. Paid store plans are not affected.">
+            <TextInput type="number" min={1} max={3650} value={proDays} onChange={setProDays} />
+          </Field>
+          <Field label="Reason (internal)"><TextInput value={proReason} onChange={setProReason} maxLength={200} placeholder="Community helper, hardship request, partner clinic…" /></Field>
+        </div>
+      </Modal>
+      <ConfirmModal
+        open={endCompModal}
+        onClose={() => setEndCompModal(false)}
+        onConfirm={handleEndComp}
+        title="End free Pro?"
+        message={`Free (comped) Pro for ${user.name} ends now. Any paid App Store, Google Play or web plan keeps working.`}
+        confirmLabel="End free Pro"
+        danger
+      />
       <ConfirmModal
         open={banModal}
         onClose={() => setBanModal(false)}

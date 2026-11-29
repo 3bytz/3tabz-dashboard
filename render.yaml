@@ -1,0 +1,23 @@
+# Render Blueprint for the 3TABZ admin dashboard (admin.3tabz.com).
+# Render > New > Blueprint > pick this repo. Type ADMIN_JWT_SECRET when asked (same value as the API).
+services:
+  - type: web
+    name: 3tabz-admin
+    runtime: node
+    region: frankfurt
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npx next start -p $PORT
+    healthCheckPath: /login
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_VERSION
+        value: "22.13.0"
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_TELEMETRY_DISABLED
+        value: "1"
+      - key: ADMIN_API_URL
+        value: https://api.3tabz.com/v1
+      - key: ADMIN_JWT_SECRET
+        sync: false
