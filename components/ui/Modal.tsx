@@ -10,7 +10,7 @@ interface ModalProps {
   title: string
   children: React.ReactNode
   footer?: React.ReactNode
-  size?: 'sm' | 'md' | 'lg'
+  size?: 'sm' | 'md' | 'lg' | 'xl'
 }
 
 export function Modal({ open, onClose, title, children, footer, size = 'md' }: ModalProps) {
@@ -23,7 +23,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: M
 
   if (!open) return null
 
-  const widths = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl' }
+  const widths = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -31,8 +31,8 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: M
         className="absolute inset-0 bg-black/70 backdrop-blur-sm"
         onClick={onClose}
       />
-      <div className={clsx(
-        'relative w-full bg-[#111] border border-white/10 shadow-2xl',
+      <div role="dialog" aria-modal="true" aria-label={title} className={clsx(
+        'relative w-full bg-[#111] border border-white/10 shadow-2xl max-h-[92vh] flex flex-col',
         widths[size]
       )}>
         <div className="flex items-center justify-between px-5 py-4 border-b border-white/8">
@@ -44,7 +44,7 @@ export function Modal({ open, onClose, title, children, footer, size = 'md' }: M
             <X size={16} />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
+        <div className="px-5 py-4 overflow-y-auto">{children}</div>
         {footer && (
           <div className="flex justify-end gap-2 px-5 py-3 border-t border-white/8 bg-[#0d0d0d]">
             {footer}

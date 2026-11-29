@@ -2,6 +2,7 @@ import 'server-only'
 import { cookies } from 'next/headers'
 import { NextRequest, NextResponse } from 'next/server'
 import crypto from 'node:crypto'
+import axios from 'axios'
 
 const PROD = process.env.NODE_ENV === 'production'
 const PREFIX = PROD ? '__Host-' : ''
@@ -62,21 +63,34 @@ export function checkCsrf(req: NextRequest): string | null {
   return null
 }
 
-export async function callApi(path: string, init: RequestInit & { token?: string | null } = {}) {
+export async function callApi(path: string, init: { method?: string; body?: string; headers?: Record<string, string>; token?: string | null } = {}) {
   const { token, ...rest } = init
-  const headers = new Headers(rest.headers)
-  headers.set('Accept', 'application/json')
-  if (rest.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  const res = await fetch(`${API_URL}${path}`, { ...rest, headers, cache: 'no-store', redirect: 'manual' })
-  const text = await res.text()
-  let json: any = null
+  const headers: Record<string, string> = { Accept: 'application/json', ...(rest.headers ?? {}) }
+  if (rest.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json'
+  if (token) headers.Authorization = `Bearer ${token}`
   try {
-    json = text ? JSON.parse(text) : null
-  } catch {
-    json = { message: text.slice(0, 200) }
+    const res = await axios.request({
+      url: `${API_URL}${path}`,
+      method: (rest.method ?? 'GET') as any,
+      data: rest.body,
+      headers,
+      timeout: 30_000,
+      maxRedirects: 0,
+      responseType: 'text',
+      transformResponse: [(d: unknown) => d],
+      validateStatus: () => true,
+    })
+    const text = typeof res.data === 'string' ? res.data : ''
+    let json: any = null
+    try {
+      json = text ? JSON.parse(text) : null
+    } catch {
+      json = { message: text.slice(0, 200) }
+    }
+    return { status: res.status, ok: res.status >= 200 && res.status < 300, json, data: json?.data ?? json }
+  } catch (e: any) {
+    return { status: 502, ok: false, json: { message: 'The API could not be reached. Please try again.' }, data: null }
   }
-  return { status: res.status, ok: res.ok, json, data: json?.data ?? json }
 }
 
 export function jsonError(status: number, message: string) {
