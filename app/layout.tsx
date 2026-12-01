@@ -13,8 +13,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
-      <body className="bg-[#0a0a0a]">
+    <html lang="en" className="h-full" suppressHydrationWarning>
+      <body className="h-full bg-[#0a0a0a]" suppressHydrationWarning>
         <ToastProvider>
           <div className="flex h-screen w-full overflow-hidden">
             <LayoutShell>
